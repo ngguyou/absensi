@@ -163,6 +163,7 @@ export default function Page() {
   const [loginError, setLoginError] = useState('');
   const [loginBusy, setLoginBusy] = useState(false);
   const [filterUser, setFilterUser] = useState('semua');
+  const [showTrash, setShowTrash] = useState(false); // admin: tampilkan Tempat Sampah di Rekap
   const [newUser, setNewUser] = useState({ nama: '', username: '', password: '' });
   const [userNote, setUserNote] = useState(null);
   const [pwChange, setPwChange] = useState({ lama: '', baru: '', konfirmasi: '' });
@@ -407,15 +408,22 @@ export default function Page() {
   }, [loaded, session, tab]);
 
   const todayKey = fmtDateKey(now);
+  // Catatan yang dipindah ke Tempat Sampah (dihapus: true) tidak tampil di
+  // daftar biasa, statistik, ekspor, atau penghitung "sudah check-in hari ini".
+  const activeHistory = history.filter((r) => !r.dihapus);
+  const trashedHistory = history.filter((r) => r.dihapus);
   // Riwayat yang boleh dilihat akun ini (disaring dari data server).
   const visibleHistory = isAdmin
-    ? history
-    : history.filter((r) => r.username === (session ? session.username : ''));
+    ? activeHistory
+    : activeHistory.filter((r) => r.username === (session ? session.username : ''));
   const filteredHistory = isAdmin && filterUser !== 'semua'
     ? visibleHistory.filter((r) => r.username === filterUser)
     : visibleHistory;
+  const filteredTrash = isAdmin && filterUser !== 'semua'
+    ? trashedHistory.filter((r) => r.username === filterUser)
+    : trashedHistory;
   const today = session
-    ? history.find((r) => r.tanggal === todayKey && r.username === session.username)
+    ? activeHistory.find((r) => r.tanggal === todayKey && r.username === session.username)
     : undefined;
 
   const saveSettingsToServer = async (next) => {
@@ -497,6 +505,11 @@ export default function Page() {
           pulangLat: null,
           pulangLng: null,
           dibuatPada: new Date().toISOString(),
+          // Bersihkan penanda sampah kalau check-in ulang setelah catatan
+          // hari ini sempat dipindah ke Tempat Sampah.
+          dihapus: false,
+          dihapusPada: null,
+          dihapusOleh: null,
         });
         setMsg({ type: 'ok', text: `Check-in berhasil pukul ${jam} — ${status} (jarak ${Math.round(d)} m dari kantor). Data tersimpan di server.` });
       } else {
@@ -564,13 +577,54 @@ export default function Page() {
     setBusy(false);
   };
 
+  // Soft-delete (opsi c, 2 Des 2026): tombol "Hapus" di Rekap TIDAK lagi
+  // menghapus permanen dari server. Catatan hanya ditandai dihapus dan
+  // pindah ke Tempat Sampah di tab Rekap — bisa dipulihkan, dan baru hilang
+  // permanen lewat "Hapus Permanen" di sana (dengan konfirmasi ganda).
+  // Alasan: catatan absen 29 Nov (latihan) dan 30 Nov 14.34 (admin) hilang
+  // dari koleksi `absensi` setelah tombol Hapus lama ditekan.
   const deleteRecord = async (tanggal, username) => {
     if (!isAdmin) return;
     const db = getDb();
     if (!db) return;
-    if (!window.confirm(`Hapus absensi tanggal ${fmtDateShort(tanggal)} (${username}) dari server?`)) return;
+    if (!window.confirm(`Pindahkan absensi tanggal ${fmtDateShort(tanggal)} (${username}) ke Tempat Sampah? Catatan tidak hilang permanen dan bisa dipulihkan dari tab Rekap.`)) return;
+    try {
+      await updateDoc(doc(db, 'absensi', `${tanggal}_${username}`), {
+        dihapus: true,
+        dihapusPada: new Date().toISOString(),
+        dihapusOleh: session ? session.username : 'admin',
+      });
+      setMsg({ type: 'ok', text: 'Catatan dipindahkan ke Tempat Sampah. Bisa dipulihkan dari tab Rekap.' });
+    } catch (err) {
+      setMsg({ type: 'error', text: 'Gagal memindahkan ke Tempat Sampah. Periksa koneksi internet.' });
+    }
+  };
+
+  const restoreRecord = async (tanggal, username) => {
+    if (!isAdmin) return;
+    const db = getDb();
+    if (!db) return;
+    try {
+      await updateDoc(doc(db, 'absensi', `${tanggal}_${username}`), {
+        dihapus: false,
+        dihapusPada: null,
+        dihapusOleh: null,
+      });
+      setMsg({ type: 'ok', text: 'Catatan dipulihkan ke Rekap.' });
+    } catch (err) {
+      setMsg({ type: 'error', text: 'Gagal memulihkan catatan. Periksa koneksi internet.' });
+    }
+  };
+
+  const purgeRecord = async (tanggal, username) => {
+    if (!isAdmin) return;
+    const db = getDb();
+    if (!db) return;
+    if (!window.confirm(`Hapus PERMANEN absensi tanggal ${fmtDateShort(tanggal)} (${username}) dari server? Catatan ini TIDAK bisa dipulihkan lagi.`)) return;
+    if (!window.confirm('Yakin? Ini penghapusan permanen yang kedua dan terakhir.')) return;
     try {
       await deleteDoc(doc(db, 'absensi', `${tanggal}_${username}`));
+      setMsg({ type: 'ok', text: 'Catatan dihapus permanen dari server.' });
     } catch (err) {
       setMsg({ type: 'error', text: 'Gagal menghapus dari server. Periksa koneksi internet.' });
     }
@@ -769,7 +823,7 @@ export default function Page() {
       <div className="app">
         <header className="hero">
           <div className="hero-logo"><img src="/logo.png" alt="Logo Absensi" /></div>
-          <h1>ABSENSI KEHADIRAN</h1>
+          <h1>ABSENSI CWS DPF-1</h1>
           <p>{(settings.officeName || 'Kantor Pemerintah Desa Kalitengkek').toUpperCase()}</p>
         </header>
 
@@ -894,7 +948,7 @@ export default function Page() {
       <header className="hero">
         <button className="hero-logout" onClick={doLogout}>Keluar</button>
         <div className="hero-logo"><img src="/logo.png" alt="Logo Absensi" /></div>
-        <h1>ABSENSI KEHADIRAN</h1>
+        <h1>ABSENSI CWS DPF-1</h1>
         <p>{(settings.officeName || 'Kantor').toUpperCase()}</p>
       </header>
 
@@ -1078,10 +1132,45 @@ export default function Page() {
             <button className="btn btn-ghost btn-small" onClick={exportTxt} disabled={filteredHistory.length === 0}>
               Unduh .txt
             </button>
+            <button className="btn btn-ghost btn-small" onClick={() => setShowTrash((v) => !v)}>
+              {showTrash ? 'Tutup Tempat Sampah' : `Tempat Sampah (${filteredTrash.length})`}
+            </button>
           </div>
           <p className="hint" style={{ fontSize: 12, color: '#6b7280', fontWeight: 500, marginTop: 8, lineHeight: 1.5 }}>
             File .csv bisa langsung dibuka di Microsoft Excel (pemisah titik koma, sesuai Excel Indonesia). Data diambil dari server Firebase.
           </p>
+          {showTrash && (
+            <div style={{ marginTop: 12 }}>
+              <p className="kicker">Tempat Sampah</p>
+              <p className="sub">Catatan yang dipindah ke sini tidak hilang permanen dan tidak masuk hitungan/statistik/ekspor. Pulihkan kalau salah hapus.</p>
+              {filteredTrash.length === 0 ? (
+                <div className="empty">Tempat sampah kosong.</div>
+              ) : (
+                <div style={{ marginTop: 8 }}>
+                  {[...filteredTrash].sort((a, b) => (a.tanggal < b.tanggal ? 1 : -1)).map((r) => (
+                    <div className="hist-item" key={`trash-${r.tanggal}-${r.username || 'tanpa-akun'}`}>
+                      <div className="hist-head">
+                        <span className="d">{fmtDateShort(r.tanggal)}</span>
+                        <span>
+                          <button className="btn btn-ghost btn-small" onClick={() => restoreRecord(r.tanggal, r.username)}>Pulihkan</button>{' '}
+                          <button className="del-btn" onClick={() => purgeRecord(r.tanggal, r.username)}>Hapus Permanen</button>
+                        </span>
+                      </div>
+                      <div className="hist-meta" style={{ marginTop: 6, marginBottom: 0 }}>
+                        {r.nama || r.username || 'Karyawan'} (@{r.username || '-'})
+                      </div>
+                      <div className="hist-grid">
+                        <div className="cell"><span className="k">Masuk</span><span className="v">{r.jamMasuk ? `${r.jamMasuk} WIB` : '—'}</span></div>
+                        <div className="cell"><span className="k">Pulang</span><span className="v">{r.jamPulang ? `${r.jamPulang} WIB` : '—'}</span></div>
+                        <div className="cell"><span className="k">Status</span><span className="v">{r.status || '—'}</span></div>
+                        <div className="cell"><span className="k">Dihapus</span><span className="v">{r.dihapusPada ? fmtDateShort(r.dihapusPada.slice(0, 10)) : '—'}</span></div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {historyList}
         </div>
       )}

@@ -1,7 +1,7 @@
 import './globals.css';
 
 export const metadata = {
-  title: 'Absensi Kehadiran',
+  title: 'Absensi CWS DPF-1',
   description: 'Absensi kehadiran & kepulangan berbasis titik lokasi kantor — check-in hanya valid di dalam area kantor.',
   manifest: '/manifest.webmanifest',
 };
