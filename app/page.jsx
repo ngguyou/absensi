@@ -823,7 +823,7 @@ export default function Page() {
       <div className="app">
         <header className="hero">
           <div className="hero-logo"><img src="/logo.png" alt="Logo Absensi" /></div>
-          <h1>ABSENSI CWS DPF-1</h1>
+          <h1>ABSENSI KEHADIRAN</h1>
           <p>{(settings.officeName || 'Kantor Pemerintah Desa Kalitengkek').toUpperCase()}</p>
         </header>
 
@@ -948,7 +948,7 @@ export default function Page() {
       <header className="hero">
         <button className="hero-logout" onClick={doLogout}>Keluar</button>
         <div className="hero-logo"><img src="/logo.png" alt="Logo Absensi" /></div>
-        <h1>ABSENSI CWS DPF-1</h1>
+        <h1>ABSENSI KEHADIRAN</h1>
         <p>{(settings.officeName || 'Kantor').toUpperCase()}</p>
       </header>
 
